@@ -17,17 +17,16 @@ const guildConfigManager = new GuildConfigManager();
 const DataManager = require('../src/utils/dataManager.js');
 const dataManager = new DataManager('moderation-data.json');
 
-// Load config
+// Load config (supports src/config/config.js and/or environment variables)
+const { loadConfig } = require('../src/config/loadConfig.js');
 let config;
 try {
-    config = require('../src/config/config.js');
+    config = loadConfig();
     console.log('✅ Bot config loaded');
-    console.log('📋 CLIENT_ID:', config.CLIENT_ID);
+    console.log('📋 CLIENT_ID:', config.CLIENT_ID || '(not set)');
 } catch (error) {
-    console.error('❌ Failed to load bot config.js');
+    console.error('❌ Failed to load bot configuration');
     console.error('Error:', error.message);
-    console.error('\n⚠️  Make sure src/config/config.js exists!');
-    console.error('Copy src/config/config.example.js to src/config/config.js\n');
     process.exit(1);
 }
 
@@ -42,10 +41,10 @@ try {
 
 // Dashboard configuration
 const DASHBOARD_CONFIG = {
-    port: process.env.DASHBOARD_PORT || 3000,
+    port: process.env.PORT || process.env.DASHBOARD_PORT || 3000,
     host: '0.0.0.0',
     sessionSecret: process.env.SESSION_SECRET || 'your-secret-key-change-this',
-    discordClientId: config.CLIENT_ID,
+    discordClientId: config.CLIENT_ID || '',
     discordClientSecret: process.env.DISCORD_CLIENT_SECRET || '',
     callbackURL: process.env.CALLBACK_URL || 'http://localhost:3000/callback',
     useAuth: process.env.USE_AUTH === 'true' // Optional OAuth - disabled by default for testing
@@ -90,21 +89,32 @@ app.use(passport.session());
 passport.serializeUser((user, done) => done(null, user));
 passport.deserializeUser((obj, done) => done(null, obj));
 
-// Discord OAuth Strategy - Request guilds scope to get user's servers
-passport.use(new DiscordStrategy({
-    clientID: DASHBOARD_CONFIG.discordClientId,
-    clientSecret: DASHBOARD_CONFIG.discordClientSecret,
-    callbackURL: DASHBOARD_CONFIG.callbackURL,
-    scope: ['identify', 'guilds'] // Added guilds scope to get user's servers
-}, (accessToken, refreshToken, profile, done) => {
-    // Filter guilds to only include those where the user has ADMINISTRATOR permission (0x8)
-    if (profile.guilds) {
-        profile.guilds = profile.guilds.filter(guild =>
-            (guild.permissions & 0x8) === 0x8 // Check for Administrator permission
-        );
-    }
-    return done(null, profile);
-}));
+// Discord OAuth Strategy - only register when OAuth is enabled and credentials are set
+const oauthConfigured = DASHBOARD_CONFIG.useAuth &&
+    Boolean(DASHBOARD_CONFIG.discordClientId) &&
+    Boolean(DASHBOARD_CONFIG.discordClientSecret);
+
+if (DASHBOARD_CONFIG.useAuth && !oauthConfigured) {
+    console.error('❌ USE_AUTH=true requires CLIENT_ID and DISCORD_CLIENT_SECRET');
+    process.exit(1);
+}
+
+if (oauthConfigured) {
+    passport.use(new DiscordStrategy({
+        clientID: DASHBOARD_CONFIG.discordClientId,
+        clientSecret: DASHBOARD_CONFIG.discordClientSecret,
+        callbackURL: DASHBOARD_CONFIG.callbackURL,
+        scope: ['identify', 'guilds'] // Added guilds scope to get user's servers
+    }, (accessToken, refreshToken, profile, done) => {
+        // Filter guilds to only include those where the user has ADMINISTRATOR permission (0x8)
+        if (profile.guilds) {
+            profile.guilds = profile.guilds.filter(guild =>
+                (guild.permissions & 0x8) === 0x8 // Check for Administrator permission
+            );
+        }
+        return done(null, profile);
+    }));
+}
 
 // Auth middleware
 function ensureAuthenticated(req, res, next) {
@@ -119,6 +129,14 @@ function ensureAuthenticated(req, res, next) {
     res.redirect('/login');
 }
 
+// Health check endpoint (used by Render & keep-alive monitors)
+app.get('/health', (req, res) => {
+    res.status(200).json({
+        status: 'ok',
+        uptime: Math.floor(process.uptime())
+    });
+});
+
 // Routes
 app.get('/', (req, res) => {
     // If OAuth disabled, redirect directly to dashboard
@@ -128,14 +146,17 @@ app.get('/', (req, res) => {
     res.render('index', { user: req.user });
 });
 
-app.get('/login', passport.authenticate('discord'));
+app.get('/login', (req, res, next) => {
+    if (!oauthConfigured) return res.redirect('/dashboard');
+    return passport.authenticate('discord')(req, res, next);
+});
 
-app.get('/callback',
-    passport.authenticate('discord', { failureRedirect: '/' }),
-    (req, res) => {
+app.get('/callback', (req, res, next) => {
+    if (!oauthConfigured) return res.redirect('/dashboard');
+    return passport.authenticate('discord', { failureRedirect: '/' })(req, res, () => {
         res.redirect('/dashboard');
-    }
-);
+    });
+});
 
 app.get('/logout', (req, res) => {
     req.logout(() => {

@@ -3,25 +3,25 @@ const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
 
-// Load configuration
+// Load configuration (supports config.js and/or environment variables)
+const { loadConfig } = require('./config/loadConfig.js');
 let config;
 try {
-    config = require('./config/config.js');
+    config = loadConfig();
     console.log('✅ Config loaded successfully');
 } catch (error) {
-    console.error('❌ Failed to load config.js:', error.message);
-    console.error('Make sure src/config/config.js exists and has valid syntax');
+    console.error('❌ Failed to load configuration:', error.message);
     process.exit(1);
 }
 
 // Validate required config values
 if (!config.DISCORD_TOKEN) {
-    console.error('❌ DISCORD_TOKEN is missing in config.js');
+    console.error('❌ DISCORD_TOKEN is missing in config.js or environment variables');
     process.exit(1);
 }
 
 if (!config.CLIENT_ID) {
-    console.error('❌ CLIENT_ID is missing in config.js');
+    console.error('❌ CLIENT_ID is missing in config.js or environment variables');
     process.exit(1);
 }
 
@@ -141,7 +141,8 @@ if (persistentData.jailedUsers) {
 
 // Connect to dashboard socket for live updates
 const io = require('socket.io-client');
-const dashboardUrl = config.DASHBOARD_URL || 'http://localhost:3000';
+const dashboardPort = process.env.PORT || process.env.DASHBOARD_PORT || 3000;
+const dashboardUrl = config.DASHBOARD_URL || `http://localhost:${dashboardPort}`;
 console.log(`🔌 Connecting to dashboard at: ${dashboardUrl}`);
 const dashboardSocket = io(dashboardUrl);
 

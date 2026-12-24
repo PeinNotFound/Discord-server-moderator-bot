@@ -1,45 +1,50 @@
-// Simple index.js to run the moderator bot locally
-// This file sets up NODE_PATH to use root node_modules and starts the bot
-
-const path = require('path');
-const fs = require('fs');
-
-// Load environment variables from .env file
 require('dotenv').config();
+const path = require('path');
+const { fork } = require('child_process');
 
-// Set up environment to use root node_modules (or local if they exist)
-const rootNodeModules = path.join(__dirname, '..', 'node_modules');
-const localNodeModules = path.join(__dirname, 'node_modules');
+const dashboardPort = process.env.PORT || process.env.DASHBOARD_PORT || 3000;
+console.log('🚀 Starting Discord Server Moderator (bot + dashboard)...\n');
 
-// Check if root node_modules exists, otherwise use local
-const nodeModulesPath = fs.existsSync(rootNodeModules) 
-    ? rootNodeModules 
-    : localNodeModules;
+function startProcess(name, entryPath, cwd) {
+    const child = fork(entryPath, [], {
+        cwd,
+        env: { ...process.env }
+    });
 
-// Set NODE_PATH environment variable
-process.env.NODE_PATH = nodeModulesPath;
+    child.on('error', (err) => {
+        console.error(`❌ ${name} error:`, err);
+    });
 
-// Ensure NODE_PATH is recognized by require
-require('module').Module._initPaths();
+    child.on('exit', (code, signal) => {
+        if (code !== 0 && signal !== 'SIGTERM') {
+            console.error(`❌ ${name} exited unexpectedly (code=${code}, signal=${signal})`);
+        }
+    });
 
-console.log('🚀 Starting Discord Server Moderator Bot...');
-console.log(`📦 Using node_modules from: ${nodeModulesPath}\n`);
-
-// Start the bot
-try {
-    require('./src/bot.js');
-} catch (error) {
-    console.error('❌ Error starting bot:', error);
-    process.exit(1);
+    console.log(`▶️  ${name} started (PID: ${child.pid})`);
+    return child;
 }
 
-// Handle cleanup on exit
-process.on('SIGINT', () => {
-    console.log('\n🛑 Shutting down bot...');
-    process.exit(0);
-});
+const dashboard = startProcess(
+    'Moderator Dashboard',
+    path.join(__dirname, 'dashboard', 'server.js'),
+    path.join(__dirname, 'dashboard')
+);
 
-process.on('SIGTERM', () => {
-    console.log('\n🛑 Shutting down bot...');
-    process.exit(0);
-});
+const bot = startProcess(
+    'Moderator Bot',
+    path.join(__dirname, 'src', 'bot.js'),
+    __dirname
+);
+
+console.log(`🌐 Dashboard & /health on port ${dashboardPort}\n`);
+
+function shutdown(signal) {
+    console.log(`\n🛑 Received ${signal}, shutting down...`);
+    bot.kill('SIGTERM');
+    dashboard.kill('SIGTERM');
+    setTimeout(() => process.exit(0), 1000);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

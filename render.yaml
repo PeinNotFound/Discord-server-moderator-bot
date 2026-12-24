@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: discord-server-moderator-bot
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: PREFIX
+        value: "."
+      - key: USE_AUTH
+        value: "false"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: CALLBACK_URL
+        sync: false

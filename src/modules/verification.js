@@ -1,4 +1,5 @@
 const { EmbedBuilder } = require('discord.js');
+const { loadConfig } = require('../config/loadConfig.js');
 
 // Load verification config
 let verificationConfig;
@@ -53,7 +54,7 @@ function canUseVerificationCommand(member, config) {
     // Load config if not provided
     if (!config) {
         try {
-            config = require('../config/config.js');
+            config = loadConfig();
         } catch {
             return false;
         }
@@ -90,7 +91,7 @@ async function verifyUser(message, target, roleType = 'verified') {
     // Load config
     let config;
     try {
-        config = require('../config/config.js');
+        config = loadConfig();
     } catch {
         return await safeReply(message, '❌ Configuration error!');
     }
@@ -368,7 +369,7 @@ async function showVerificationHelp(message) {
     // Load config
     let config;
     try {
-        config = require('../config/config.js');
+        config = loadConfig();
     } catch {
         return await safeReply(message, '❌ Configuration error!');
     }
